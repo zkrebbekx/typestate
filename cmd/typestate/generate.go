@@ -4,14 +4,24 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/printer"
 	"go/token"
-	"sort"
+	"reflect"
+	"slices"
 	"strings"
+)
+
+var (
+	errEmbedded           = errors.New("embedded fields are not supported")
+	errUnexportedRequired = errors.New("is unexported but marked required")
+	errNoFields           = errors.New("no settable fields found")
+	errNotStruct          = errors.New("not a struct")
+	errTypeNotFound       = errors.New("type not found in source")
 )
 
 // fieldSpec describes one struct field the builder must handle.
@@ -57,7 +67,7 @@ func parse(filename string, src []byte, typeName string) (*builderSpec, error) {
 	for _, f := range st.Fields.List {
 		// Skip embedded fields: a builder can't address them by a simple name.
 		if len(f.Names) == 0 {
-			return nil, fmt.Errorf("type %s: embedded fields are not supported", typeName)
+			return nil, fmt.Errorf("type %s: %w", typeName, errEmbedded)
 		}
 		typeStr := renderType(fset, f.Type)
 		required := hasRequiredTag(f.Tag)
@@ -67,7 +77,7 @@ func parse(filename string, src []byte, typeName string) (*builderSpec, error) {
 				// Unexported fields can't be set from another package; allow
 				// them only when optional, and simply leave them out.
 				if required {
-					return nil, fmt.Errorf("type %s: field %q is unexported but marked required", typeName, name.Name)
+					return nil, fmt.Errorf("type %s: field %q %w", typeName, name.Name, errUnexportedRequired)
 				}
 				continue
 			}
@@ -87,7 +97,7 @@ func parse(filename string, src []byte, typeName string) (*builderSpec, error) {
 	}
 
 	if len(spec.Fields) == 0 {
-		return nil, fmt.Errorf("type %s: no settable fields found", typeName)
+		return nil, fmt.Errorf("type %s: %w", typeName, errNoFields)
 	}
 	return spec, nil
 }
@@ -106,12 +116,12 @@ func findStruct(file *ast.File, typeName string) (*ast.StructType, error) {
 			}
 			st, ok := ts.Type.(*ast.StructType)
 			if !ok {
-				return nil, fmt.Errorf("type %s is not a struct", typeName)
+				return nil, fmt.Errorf("type %s: %w", typeName, errNotStruct)
 			}
 			return st, nil
 		}
 	}
-	return nil, fmt.Errorf("type %s not found in source", typeName)
+	return nil, fmt.Errorf("type %s: %w", typeName, errTypeNotFound)
 }
 
 // importsByName maps the local name of each import to its path, honouring
@@ -155,54 +165,8 @@ func hasRequiredTag(tag *ast.BasicLit) bool {
 		return false
 	}
 	// tag.Value includes the surrounding back-quotes.
-	st := reflectStructTag(strings.Trim(tag.Value, "`"))
-	return st.get("typestate") == requiredTagValue
-}
-
-// reflectStructTag is a tiny stand-in for reflect.StructTag so we can parse
-// tags from the AST without constructing a reflect value.
-type reflectStructTag string
-
-func (t reflectStructTag) get(key string) string {
-	s := string(t)
-	for s != "" {
-		// Skip leading space.
-		i := 0
-		for i < len(s) && s[i] == ' ' {
-			i++
-		}
-		s = s[i:]
-		if s == "" {
-			break
-		}
-		// Scan key up to ':'.
-		i = 0
-		for i < len(s) && s[i] != ':' && s[i] != ' ' && s[i] != '"' {
-			i++
-		}
-		if i == 0 || i+1 >= len(s) || s[i] != ':' || s[i+1] != '"' {
-			break
-		}
-		name := s[:i]
-		s = s[i+2:] // skip key and `:"`
-		// Scan value up to closing quote.
-		i = 0
-		for i < len(s) && s[i] != '"' {
-			if s[i] == '\\' {
-				i++
-			}
-			i++
-		}
-		if i >= len(s) {
-			break
-		}
-		value := s[:i]
-		s = s[i+1:]
-		if name == key {
-			return value
-		}
-	}
-	return ""
+	st := reflect.StructTag(strings.Trim(tag.Value, "`"))
+	return st.Get("typestate") == requiredTagValue
 }
 
 // requiredNames returns the ordered list of required field names — these
@@ -226,12 +190,12 @@ func generate(s *builderSpec) ([]byte, error) {
 	fmt.Fprintf(&buf, "package %s\n\n", s.Package)
 
 	// Imports: always the runtime, plus any field-type packages, sorted.
-	fmt.Fprintf(&buf, "import (\n\tts \"github.com/zkrebbekx/typestate\"\n")
+	buf.WriteString("import (\n\tts \"github.com/zkrebbekx/typestate\"\n")
 	var extra []string
 	for _, path := range s.Imports {
 		extra = append(extra, path)
 	}
-	sort.Strings(extra)
+	slices.Sort(extra)
 	for _, path := range extra {
 		fmt.Fprintf(&buf, "\t%q\n", path)
 	}

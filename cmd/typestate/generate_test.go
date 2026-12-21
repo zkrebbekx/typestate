@@ -1,6 +1,8 @@
 package main
 
 import (
+	"go/ast"
+	"go/token"
 	"testing"
 
 	. "github.com/smartystreets/goconvey/convey"
@@ -112,18 +114,22 @@ func TestGenerate(t *testing.T) {
 func TestStructTagParsing(t *testing.T) {
 	Convey("Given struct tags in various shapes", t, func() {
 		cases := []struct {
-			tag, key, want string
+			tag  string
+			want bool
 		}{
-			{`typestate:"required"`, "typestate", "required"},
-			{`json:"x" typestate:"required"`, "typestate", "required"},
-			{`json:"x"`, "typestate", ""},
-			{``, "typestate", ""},
+			{`typestate:"required"`, true},
+			{`json:"x" typestate:"required"`, true},
+			{`json:"x"`, false},
+			{`typestate:"optional"`, false},
+			{``, false},
 		}
 		Convey("When each is read", func() {
-			Convey("Then the typestate value is extracted correctly", func() {
+			Convey("Then only a typestate:\"required\" tag marks the field required", func() {
 				for _, c := range cases {
-					So(reflectStructTag(c.tag).get(c.key), ShouldEqual, c.want)
+					lit := &ast.BasicLit{Kind: token.STRING, Value: "`" + c.tag + "`"}
+					So(hasRequiredTag(lit), ShouldEqual, c.want)
 				}
+				So(hasRequiredTag(nil), ShouldBeFalse)
 			})
 		})
 	})
