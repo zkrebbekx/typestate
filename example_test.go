@@ -4,9 +4,9 @@ import (
 	"sync"
 	"testing"
 
-	ts "github.com/zkrebbekx/typestate"
-
 	. "github.com/smartystreets/goconvey/convey"
+
+	ts "github.com/zkrebbekx/typestate"
 )
 
 // Client is the product type the builder constructs.
@@ -100,12 +100,10 @@ func TestConcurrentIndependentBuilders(t *testing.T) {
 		results := make([]Client, n)
 
 		Convey("When they build concurrently (race detector on)", func() {
-			for i := 0; i < n; i++ {
-				wg.Add(1)
-				go func(i int) {
-					defer wg.Done()
+			for i := range n {
+				wg.Go(func() {
 					results[i] = build(newClient().WithName("svc").WithURL("u"))
-				}(i)
+				})
 			}
 			wg.Wait()
 

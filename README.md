@@ -4,7 +4,7 @@ Compile-time-safe builders for Go. Turn *"you forgot to set `Name`"* runtime
 panics into **compile errors**, using phantom type parameters to track which
 required fields a builder has been given.
 
-Zero dependencies (the runtime is two marker types). Go 1.24+.
+Zero dependencies (the runtime is two marker types). Go 1.26+.
 
 ```go
 import ts "github.com/zkrebbekx/typestate"

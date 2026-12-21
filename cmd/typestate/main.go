@@ -40,7 +40,7 @@ func run() error {
 		dir = filepath.Dir(*file)
 	}
 
-	for _, typeName := range strings.Split(*typeList, ",") {
+	for typeName := range strings.SplitSeq(*typeList, ",") {
 		typeName = strings.TrimSpace(typeName)
 		if typeName == "" {
 			continue
